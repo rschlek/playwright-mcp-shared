@@ -284,7 +284,7 @@ async function stopCanary(client) {
 }
 
 const mcpPort = await freePort();
-const endpoint = `http://localhost:${mcpPort}/mcp`;
+const endpoint = `http://127.0.0.1:${mcpPort}/mcp`;
 const launcherProgram = isWindows ? "powershell.exe" : "bash";
 const launcherArgs = [
   ...(isWindows

@@ -198,7 +198,7 @@ async function checkThroughService(mcpCli) {
     { stdio: ["ignore", "ignore", "ignore"], windowsHide: true },
   );
 
-  const client = new McpClient(`http://localhost:${mcpPort}/mcp`);
+  const client = new McpClient(`http://127.0.0.1:${mcpPort}/mcp`);
   await client.initialize();
   const tools = (await client.post({ jsonrpc: "2.0", id: client.nextId++, method: "tools/list", params: {} })).tools;
   const runCode = tools.map((tool) => tool.name).find((name) => name.startsWith("browser_run_code"));

@@ -313,7 +313,7 @@ try {
   });
 
   const mcpPort = externalEndpoint ? null : await freePort();
-  const endpoint = externalEndpoint || `http://localhost:${mcpPort}/mcp`;
+  const endpoint = externalEndpoint || `http://127.0.0.1:${mcpPort}/mcp`;
   if (!externalEndpoint)
     mcpProcess = spawn(
     launcherProgram,

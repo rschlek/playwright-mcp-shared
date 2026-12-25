@@ -291,7 +291,8 @@ function startNode() {
   nodeChild = spawn(
     process.execPath,
     [mcpCli, "--browser", "chrome", "--user-data-dir", profileRoot, "--output-dir", path.join(tempRoot, "outputs"),
-      "--port", String(mcpPort), "--host", "127.0.0.1", "--shared-browser-context", "--headless"],
+      "--port", String(mcpPort), "--host", "127.0.0.1", "--shared-browser-context", "--headless",
+      "--allowed-hosts", `127.0.0.1:${mcpPort},localhost:${mcpPort}`],
     { cwd: tempRoot, env: { ...process.env, PLAYWRIGHT_MCP_PING_TIMEOUT_MS: "0" }, stdio: ["ignore", log, log] },
   );
   fs.writeFileSync(path.join(tempRoot, "state", "shared-node.pid"), String(nodeChild.pid));
@@ -322,7 +323,7 @@ try {
 
   mcpPort = await freePort();
   dashPort = await freePort();
-  const endpoint = `http://localhost:${mcpPort}/mcp`;
+  const endpoint = `http://127.0.0.1:${mcpPort}/mcp`;
   if (windows) {
     launcher = spawn(
       "powershell.exe",

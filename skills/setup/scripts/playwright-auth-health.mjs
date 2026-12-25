@@ -22,7 +22,7 @@ function target(raw) {
   return parsed;
 }
 
-const endpoint = option("endpoint") || "http://localhost:8931/mcp";
+const endpoint = option("endpoint") || "http://127.0.0.1:8931/mcp";
 const defaultRuntimeRoot = isWindows
   ? path.join(process.env.LOCALAPPDATA, "playwright-mcp-shared")
   : process.env.PLAYWRIGHT_MCP_SHARED_RUNTIME_ROOT ||

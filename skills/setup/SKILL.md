@@ -16,7 +16,7 @@ description: >-
 Reach this end state:
 
 - One Playwright MCP HTTP service listens only at
-  `http://localhost:8931/mcp`.
+  `http://127.0.0.1:8931/mcp`.
 - The service owns one persistent Chrome profile and uses
   `--shared-browser-context`.
 - Every Claude Code and Codex instance sees the same cookies, single sign-on
@@ -39,7 +39,8 @@ for a consistent authenticated experience across agents.
 ## Fixed values and assets
 
 - Package: `@playwright/mcp@0.0.79`.
-- Endpoint: `http://localhost:8931/mcp`.
+- Endpoint: `http://127.0.0.1:8931/mcp` (by address, never by the name
+  `localhost`; see "Address and origin").
 - Launch-tab dashboard: `http://127.0.0.1:8932/` (JSON at `/api/state`).
 - Bind address: `127.0.0.1`.
 - Current-user scheduled task: `PlaywrightMCPSharedService`.
@@ -55,6 +56,8 @@ for a consistent authenticated experience across agents.
   - `scripts/playwright-auth-health.mjs`
   - `scripts/playwright-mcp-redact-headers.cjs` (the header guard the
     launchers preload into the MCP node; see "Header guard")
+  - `scripts/playwright-mcp-origin-guard.cjs` (the origin guard, preloaded
+    the same way; see "Address and origin")
   - `scripts/playwright-profile-canary.mjs` (isolated diagnostics only; never
     copied over the managed service)
 - Linux siblings of the PowerShell scripts, same flags and output:
@@ -98,8 +101,8 @@ takes the place of the scheduled task.
   "Runtime" below with the `.sh` scripts in `bin/` and
   `state/linux-service-config.json` in place of the Windows configuration.
 - Install: copy the five `.sh` scripts, `playwright-mcp-dashboard.mjs`,
-  `playwright-auth-health.mjs`, and `playwright-mcp-redact-headers.cjs` into
-  `bin/` under the managed-file rules of
+  `playwright-auth-health.mjs`, `playwright-mcp-redact-headers.cjs`, and
+  `playwright-mcp-origin-guard.cjs` into `bin/` under the managed-file rules of
   section 3 (mode 755 for the scripts), install the pinned package with the
   same `npm install --prefix`, then from a terminal in the graphical session
   run `bash <RUNTIME>/bin/install-playwright-mcp-shared-autostart.sh -Start`.
@@ -160,6 +163,7 @@ takes the place of the scheduled task.
   bin\playwright-mcp-dashboard.mjs
   bin\playwright-auth-health.mjs
   bin\playwright-mcp-redact-headers.cjs
+  bin\playwright-mcp-origin-guard.cjs
   package\node_modules\@playwright\mcp\cli.js
   profiles\shared\
   locks\shared-server.lock
@@ -217,8 +221,8 @@ Every client will share whichever path is selected.
 
 Copy the four server-management scripts plus `playwright-auth-lease.ps1`,
 `playwright-tab-claim.ps1`, `playwright-mcp-dashboard.mjs`,
-`playwright-auth-health.mjs`, and `playwright-mcp-redact-headers.cjs` into the
-runtime `bin` directory. They are managed
+`playwright-auth-health.mjs`, `playwright-mcp-redact-headers.cjs`, and
+`playwright-mcp-origin-guard.cjs` into the runtime `bin` directory. They are managed
 files: back up a differing installed copy, write UTF-8 without a BOM, re-read and
 require byte equality with the bundled source, then remove the backup. Restore
 and stop on any failure. The disposable profile canary remains in the skill and
@@ -310,6 +314,18 @@ canary Cookie, Authorization, and API-key headers, and requires that no canary
 value appears in what the service returns. It reports SKIP for that part
 without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
 
+Run the address and origin test:
+
+```powershell
+node <SKILL_DIR>/tests/test-playwright-origin-guard.mjs
+```
+
+Require both PASS results. The first part needs nothing installed. The second
+starts the real launcher in a temporary runtime, makes no tool call, and
+requires 200 for a client at `127.0.0.1` and at `localhost`, and 403 for any
+other Host and for every request with an `Origin`. It reports SKIP for that
+part without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
+
 Run the portable lifecycle tests:
 
 ```bash
@@ -363,6 +379,26 @@ updated for the new version, never removed.
 The guard covers header values only. A secret carried in a URL still shows in
 the call log's request line, and headers an agent asks for on purpose (the
 network request tools) are returned as before.
+
+## Address and origin
+
+Clients reach the service at `http://127.0.0.1:8931/mcp`, by address. The name
+`localhost` can resolve to the IPv6 loopback first; the service does not
+listen there, so any other program on the machine could, and a client using
+the name would send it every command and trust its answers. The launchers
+still allow the Host name `localhost` beside `127.0.0.1` (`--allowed-hosts`),
+so a client configured before this change keeps working until section 6 is
+applied to it; every other Host is refused with 403.
+
+Every launcher also preloads `playwright-mcp-origin-guard.cjs` into the MCP
+node through `NODE_OPTIONS`. It refuses, with 403, any request that carries an
+`Origin` header. A browser adds that header to every cross-site POST, so this
+is how a web page's request is told from an MCP client's, which sends none.
+Without it a page open in any browser on the machine could create sessions on
+the service. The launcher will not start the node without the file.
+
+Neither rule asks who the caller is. Another program on the machine that
+connects to the port by address and sends no `Origin` is still served.
 
 ## Launch-tab dashboard
 
@@ -771,7 +807,7 @@ Merge only `mcpServers.playwright` in `~/.claude.json`:
 ```json
 {
   "type": "http",
-  "url": "http://localhost:8931/mcp"
+  "url": "http://127.0.0.1:8931/mcp"
 }
 ```
 
@@ -783,7 +819,7 @@ Replace only the Playwright server and its obsolete pool `env` subtable:
 
 ```toml
 [mcp_servers.playwright]
-url = "http://localhost:8931/mcp"
+url = "http://127.0.0.1:8931/mcp"
 startup_timeout_sec = 120.0
 ```
 
@@ -857,3 +893,5 @@ functional authentication test.
 - Never automate password-manager sign-in or unlock.
 - Never start the MCP node without the header guard, and never edit the
   guard to accept a bundle it refuses without rerunning its test.
+- Never start the MCP node without the origin guard, and never point a client
+  at the service by the name `localhost`.
