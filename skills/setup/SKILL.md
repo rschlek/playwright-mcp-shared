@@ -53,6 +53,8 @@ for a consistent authenticated experience across agents.
   - `scripts/playwright-tab-claim.ps1`
   - `scripts/playwright-mcp-dashboard.mjs`
   - `scripts/playwright-auth-health.mjs`
+  - `scripts/playwright-mcp-redact-headers.cjs` (the header guard the
+    launchers preload into the MCP node; see "Header guard")
   - `scripts/playwright-profile-canary.mjs` (isolated diagnostics only; never
     copied over the managed service)
 - Linux siblings of the PowerShell scripts, same flags and output:
@@ -95,8 +97,9 @@ takes the place of the scheduled task.
   (override with `PLAYWRIGHT_MCP_SHARED_RUNTIME_ROOT`), laid out as in
   "Runtime" below with the `.sh` scripts in `bin/` and
   `state/linux-service-config.json` in place of the Windows configuration.
-- Install: copy the five `.sh` scripts, `playwright-mcp-dashboard.mjs`, and
-  `playwright-auth-health.mjs` into `bin/` under the managed-file rules of
+- Install: copy the five `.sh` scripts, `playwright-mcp-dashboard.mjs`,
+  `playwright-auth-health.mjs`, and `playwright-mcp-redact-headers.cjs` into
+  `bin/` under the managed-file rules of
   section 3 (mode 755 for the scripts), install the pinned package with the
   same `npm install --prefix`, then from a terminal in the graphical session
   run `bash <RUNTIME>/bin/install-playwright-mcp-shared-autostart.sh -Start`.
@@ -156,6 +159,7 @@ takes the place of the scheduled task.
   bin\playwright-tab-claim.ps1
   bin\playwright-mcp-dashboard.mjs
   bin\playwright-auth-health.mjs
+  bin\playwright-mcp-redact-headers.cjs
   package\node_modules\@playwright\mcp\cli.js
   profiles\shared\
   locks\shared-server.lock
@@ -212,8 +216,9 @@ Every client will share whichever path is selected.
 ## 3. Install server resources
 
 Copy the four server-management scripts plus `playwright-auth-lease.ps1`,
-`playwright-tab-claim.ps1`, `playwright-mcp-dashboard.mjs`, and
-`playwright-auth-health.mjs` into the runtime `bin` directory. They are managed
+`playwright-tab-claim.ps1`, `playwright-mcp-dashboard.mjs`,
+`playwright-auth-health.mjs`, and `playwright-mcp-redact-headers.cjs` into the
+runtime `bin` directory. They are managed
 files: back up a differing installed copy, write UTF-8 without a BOM, re-read and
 require byte equality with the bundled source, then remove the backup. Restore
 and stop on any failure. The disposable profile canary remains in the skill and
@@ -289,6 +294,22 @@ agent's tool call starts it again and the dashboard takes the new launch tab,
 an idle agent keeps it open, and it closes when the last agent session is
 deleted. It reports SKIP without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
 
+Run the header guard test:
+
+```powershell
+node <SKILL_DIR>/tests/test-playwright-redact-headers.mjs
+```
+
+Require both PASS results. The first part needs nothing installed: it checks
+that the guard rewrites the logging it recognises, keeps header names and the
+values of harmless headers, and refuses to start when the logging has moved or
+the MCP CLI never loads the Playwright bundle. The second part starts the real
+launcher headless in a temporary runtime, makes requests that fail (a dropped
+connection, and a 500 that sets a cookie) through the run-code tool with
+canary Cookie, Authorization, and API-key headers, and requires that no canary
+value appears in what the service returns. It reports SKIP for that part
+without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
+
 Run the portable lifecycle tests:
 
 ```bash
@@ -316,6 +337,32 @@ and that the stop script stops a task-launched supervisor but never an
 unrelated process. The live checks run the pinned CLI headless in a temporary
 runtime; pass `-McpCli <path>` or set `PLAYWRIGHT_MCP_SHARED_CLI` when the
 canonical runtime does not hold it. Without a CLI they report SKIP.
+
+## Header guard
+
+When a request made through the browser's request API fails, Playwright
+appends a call log to the error, and that log lists every request and
+response header with its value, session cookies and `Authorization` included.
+The error text goes back to the agent that made the call. No option of the
+pinned package turns this off.
+
+Every launcher therefore starts the MCP node with
+`playwright-mcp-redact-headers.cjs` preloaded through `NODE_OPTIONS`, which
+leaves the node's command line unchanged. The guard rewrites the two logging
+statements as the Playwright bundle loads: header names stay in the call log,
+and a value stays only for a short list of harmless headers (content type,
+user agent, and the like); every other value reads `<redacted>`.
+
+The guard fails closed. The launcher will not start the node without the
+file, and the node exits with code 78 when the bundle does not hold exactly
+the statements the guard expects, or when the MCP CLI starts without loading
+the bundle. After changing the pinned package version, run the header guard
+test before starting the service; a refusal there means the guard must be
+updated for the new version, never removed.
+
+The guard covers header values only. A secret carried in a URL still shows in
+the call log's request line, and headers an agent asks for on purpose (the
+network request tools) are returned as before.
 
 ## Launch-tab dashboard
 
@@ -808,3 +855,5 @@ functional authentication test.
 - Never inspect, copy, commit, or retain profile contents or managed browser
   outputs.
 - Never automate password-manager sign-in or unlock.
+- Never start the MCP node without the header guard, and never edit the
+  guard to accept a bundle it refuses without rerunning its test.

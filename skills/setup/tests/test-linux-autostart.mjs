@@ -48,8 +48,17 @@ const tempRoot = await mkdtemp(path.join(tmpdir(), "playwright-mcp-linux-autosta
 const results = [];
 const children = new Set();
 
+// The launcher preloads the header guard, which stops an MCP CLI that never
+// loads the Playwright bundle. The stub loads a stand-in bundle holding the
+// two logging statements the guard looks for.
+const STUB_BUNDLE =
+  "function unused(fetchLog, name, value2) {\n" +
+  "  fetchLog(`  ${name}: ${value2}`);\n".repeat(2) +
+  "}\n";
 const STUB_CLI = `
 import http from "node:http";
+import { createRequire } from "node:module";
+createRequire(import.meta.url)("../../playwright-core/lib/coreBundle.js");
 const argv = process.argv.slice(2);
 const port = Number(argv[argv.indexOf("--port") + 1]);
 const server = http.createServer((request, response) => response.end("stub"));
@@ -158,7 +167,7 @@ function makeRuntime(name, { stub = true } = {}) {
   const bin = path.join(root, "bin");
   mkdirSync(bin, { recursive: true });
   for (const file of readdirSync(scriptsDir)) {
-    if (file.endsWith(".sh") || file.endsWith(".mjs")) {
+    if (file.endsWith(".sh") || file.endsWith(".mjs") || file.endsWith(".cjs")) {
       copyFileSync(path.join(scriptsDir, file), path.join(bin, file));
       if (file.endsWith(".sh")) chmodSync(path.join(bin, file), 0o755);
     }
@@ -168,6 +177,9 @@ function makeRuntime(name, { stub = true } = {}) {
     mkdirSync(path.dirname(cli), { recursive: true });
     writeFileSync(path.join(path.dirname(cli), "package.json"), '{"type":"module"}\n');
     writeFileSync(cli, STUB_CLI);
+    const bundle = path.join(root, "package", "node_modules", "playwright-core", "lib", "coreBundle.js");
+    mkdirSync(path.dirname(bundle), { recursive: true });
+    writeFileSync(bundle, STUB_BUNDLE);
   }
   const state = path.join(root, "state");
   return {

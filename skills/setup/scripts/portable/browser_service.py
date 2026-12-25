@@ -64,6 +64,14 @@ def main() -> int:
             "--shared-browser-context"]
     env = dict(os.environ)
     env["PLAYWRIGHT_MCP_PING_TIMEOUT_MS"] = "0"
+    # The MCP node never starts without the header guard: it keeps cookie and
+    # authorization values out of the call log of a failed request's error.
+    guard = root / "bin" / "playwright-mcp-redact-headers.cjs"
+    if not guard.is_file() or '"' in str(guard):
+        print(f"Missing or unusable header guard: {guard}", file=sys.stderr)
+        return 70
+    guard_option = '--require "{}"'.format(str(guard).replace("\\", "/"))
+    env["NODE_OPTIONS"] = " ".join(filter(None, [env.get("NODE_OPTIONS", "").strip(), guard_option]))
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         with (logs / "server.stdout.log").open("ab") as stdout, (logs / "server.stderr.log").open("ab") as stderr:
