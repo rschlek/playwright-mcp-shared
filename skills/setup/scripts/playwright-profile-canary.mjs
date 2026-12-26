@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -70,6 +71,15 @@ async function freePort() {
   });
 }
 
+function tokenHeader() {
+  try {
+    const token = readFileSync(process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 class HttpMcpClient {
   constructor(endpoint) {
     this.endpoint = endpoint;
@@ -85,6 +95,7 @@ class HttpMcpClient {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
         };
         if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
         response = await fetch(this.endpoint, {
@@ -159,6 +170,7 @@ class HttpMcpClient {
         accept: "application/json, text/event-stream",
         "mcp-session-id": this.sessionId,
         "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
       },
     }).catch(() => {});
     this.sessionId = null;
@@ -285,6 +297,9 @@ async function stopCanary(client) {
 
 const mcpPort = await freePort();
 const endpoint = `http://127.0.0.1:${mcpPort}/mcp`;
+// The launcher started here keeps its token in this file; every request sends it.
+const tokenFile = path.join(tempRoot, "mcp-token");
+process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = tokenFile;
 const launcherProgram = isWindows ? "powershell.exe" : "bash";
 const launcherArgs = [
   ...(isWindows

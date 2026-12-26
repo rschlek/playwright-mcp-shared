@@ -6,6 +6,17 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The launcher under test keeps its token in this file; clients here send it.
+import { readFileSync as readTokenFile } from "node:fs";
+function tokenHeader() {
+  try {
+    const token = readTokenFile(process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 const isWindows = process.platform === "win32";
 if (!isWindows && process.platform !== "linux") {
   console.log("SKIP: shared Playwright MCP smoke test requires Windows or Linux.");
@@ -37,6 +48,7 @@ const launcherPrefix = isWindows
   ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
   : [];
 const tempRoot = await mkdtemp(path.join(tmpdir(), "playwright-mcp-shared-smoke-"));
+process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = path.join(tempRoot, "mcp-token");
 const profileRoot = path.join(tempRoot, "profile");
 const endpointArgument = process.argv.find((value) => value.startsWith("--endpoint="));
 const externalEndpoint = endpointArgument?.slice("--endpoint=".length) || null;
@@ -72,6 +84,7 @@ class HttpMcpClient {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
         };
         if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
         response = await fetch(this.endpoint, {
@@ -148,6 +161,7 @@ class HttpMcpClient {
         accept: "application/json, text/event-stream",
         "mcp-session-id": this.sessionId,
         "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
       },
     }).catch(() => {});
     this.sessionId = null;

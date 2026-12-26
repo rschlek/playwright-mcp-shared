@@ -45,6 +45,18 @@ const realCli = argValue("cli") || process.env.PLAYWRIGHT_MCP_SHARED_CLI ||
   path.join(canonicalRoot, "package", "node_modules", "@playwright", "mcp", "cli.js");
 
 const tempRoot = await mkdtemp(path.join(tmpdir(), "playwright-mcp-linux-autostart-"));
+process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = path.join(tempRoot, "mcp-token");
+
+// The launcher under test keeps its token in this file; clients here send it.
+import { readFileSync as readTokenFile } from "node:fs";
+function tokenHeader() {
+  try {
+    const token = readTokenFile(process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 const results = [];
 const children = new Set();
 
@@ -205,7 +217,7 @@ function testEnv(extra = {}) {
   for (const key of Object.keys(env)) {
     if (key.startsWith("PLAYWRIGHT_MCP_SHARED_")) delete env[key];
   }
-  return { ...env, ...extra };
+  return { ...env, PLAYWRIGHT_MCP_SHARED_TOKEN_FILE: path.join(tempRoot, "mcp-token"), ...extra };
 }
 
 function startLauncher(runtime, port, extra = [], env = {}) {
@@ -500,6 +512,7 @@ class HttpMcpClient {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
         };
         if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
         response = await fetch(this.endpoint, { method: "POST", headers, body: JSON.stringify(message) });
@@ -551,7 +564,7 @@ class HttpMcpClient {
     if (!this.sessionId) return;
     await fetch(this.endpoint, {
       method: "DELETE",
-      headers: { "mcp-session-id": this.sessionId, "mcp-protocol-version": "2025-03-26" },
+      headers: { "mcp-session-id": this.sessionId, "mcp-protocol-version": "2025-03-26", ...tokenHeader() },
     }).catch(() => {});
     this.sessionId = null;
   }

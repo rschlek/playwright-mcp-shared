@@ -14,6 +14,17 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The launcher under test keeps its token in this file; clients here send it.
+import { readFileSync as readTokenFile } from "node:fs";
+function tokenHeader() {
+  try {
+    const token = readTokenFile(process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 const isWindows = process.platform === "win32";
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
 const skillDir = path.resolve(testsDir, "..");
@@ -28,6 +39,7 @@ const SECRETS = {
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tempRoot = await mkdtemp(path.join(tmpdir(), "playwright-redact-headers-"));
+process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = path.join(tempRoot, "mcp-token");
 let launcher;
 let appServer;
 
@@ -104,6 +116,7 @@ class McpClient {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
     };
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
     const response = await fetch(this.endpoint, { method: "POST", headers, body: JSON.stringify(message) });

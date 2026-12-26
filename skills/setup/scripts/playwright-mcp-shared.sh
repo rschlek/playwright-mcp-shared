@@ -178,7 +178,7 @@ DASHBOARD_SCRIPT="$SCRIPT_DIR/playwright-mcp-dashboard.mjs"
 # NODE_OPTIONS carries them so the node's command line, which the stop and
 # adopt checks match, keeps its shape.
 MCP_NODE_OPTIONS="${NODE_OPTIONS:-}"
-for GUARD_NAME in playwright-mcp-redact-headers.cjs playwright-mcp-origin-guard.cjs; do
+for GUARD_NAME in playwright-mcp-redact-headers.cjs playwright-mcp-origin-guard.cjs playwright-mcp-token-gate.cjs; do
     GUARD="$SCRIPT_DIR/$GUARD_NAME"
     [ -f "$GUARD" ] \
         || die "The guard '$GUARD_NAME' is missing at '$GUARD'. Run playwright-mcp-shared:setup."
@@ -193,6 +193,21 @@ STATE_ROOT="$RUNTIME_ROOT/state"
 mkdir -p "$OUTPUTS_ROOT" "$STATE_ROOT" "$PROFILE_PATH" \
     || die "Cannot create the runtime directories under '$RUNTIME_ROOT'."
 bootstrap "runtime directories ready"
+
+# Every request to the MCP node must carry the token in this file. It is made
+# once, readable by the owner only, and never printed or logged. Clients read
+# it through the token header helper; replacing its contents takes effect
+# without a restart.
+TOKEN_FILE="${PLAYWRIGHT_MCP_SHARED_TOKEN_FILE:-$STATE_ROOT/mcp-token}"
+if [ ! -s "$TOKEN_FILE" ]; then
+    ( umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"$TOKEN_FILE.$$" ) \
+        && [ "$(wc -c <"$TOKEN_FILE.$$")" -eq 64 ] \
+        && mv -f "$TOKEN_FILE.$$" "$TOKEN_FILE" \
+        || { rm -f "$TOKEN_FILE.$$"; die "Cannot create the token file '$TOKEN_FILE'."; }
+    bootstrap "token file created"
+fi
+chmod 600 "$TOKEN_FILE" || die "Cannot restrict the token file '$TOKEN_FILE' to its owner."
+export PLAYWRIGHT_MCP_SHARED_TOKEN_FILE="$TOKEN_FILE"
 bootstrap "singleton lock acquired"
 
 PID_PATH="$STATE_ROOT/shared-server.pid"

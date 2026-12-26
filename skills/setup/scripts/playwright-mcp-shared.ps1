@@ -253,7 +253,7 @@ try {
     # page. NODE_OPTIONS carries them so the node's command line, which the
     # stop and adopt checks match, keeps its shape.
     $GuardOptions = @()
-    foreach ($GuardName in @("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs")) {
+    foreach ($GuardName in @("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs", "playwright-mcp-token-gate.cjs")) {
         $Guard = Join-Path $PSScriptRoot $GuardName
         if (-not (Test-Path -LiteralPath $Guard -PathType Leaf)) {
             throw "The guard '$GuardName' is missing at '$Guard'. Run playwright-mcp-shared:setup."
@@ -273,6 +273,22 @@ try {
     }
     Write-Bootstrap "runtime directories ready"
     Write-Bootstrap "singleton lock acquired"
+
+    # Every request to the MCP node must carry the token in this file. It is
+    # made once, in the user's own profile, and never printed or logged.
+    # Clients read it through the token header helper; replacing its contents
+    # takes effect without a restart.
+    $TokenFile = $env:PLAYWRIGHT_MCP_SHARED_TOKEN_FILE
+    if (-not $TokenFile) { $TokenFile = Join-Path $StateRoot "mcp-token" }
+    if (-not (Test-Path -LiteralPath $TokenFile -PathType Leaf) -or (Get-Item -LiteralPath $TokenFile).Length -eq 0) {
+        $TokenBytes = New-Object byte[] 32
+        $TokenGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $TokenGenerator.GetBytes($TokenBytes) } finally { $TokenGenerator.Dispose() }
+        $TokenText = -join ($TokenBytes | ForEach-Object { $_.ToString("x2") })
+        [System.IO.File]::WriteAllText($TokenFile, $TokenText, (New-Object System.Text.UTF8Encoding $false))
+        $TokenText = $null
+    }
+    $env:PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = $TokenFile
 
     $PidPath = Join-Path $StateRoot "shared-server.pid"
     $NodePidPath = Join-Path $StateRoot "shared-node.pid"

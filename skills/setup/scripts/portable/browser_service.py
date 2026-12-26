@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -66,11 +67,20 @@ def main() -> int:
             "--allowed-hosts", f"127.0.0.1:{port},localhost:{port}"]
     env = dict(os.environ)
     env["PLAYWRIGHT_MCP_PING_TIMEOUT_MS"] = "0"
+    # Every request to the MCP node must carry the token in this file. It is
+    # made once, for the owner only, and never printed or logged.
+    token_file = Path(env.get("PLAYWRIGHT_MCP_SHARED_TOKEN_FILE") or root / "state" / "mcp-token")
+    if not token_file.is_file() or token_file.stat().st_size == 0:
+        descriptor = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(secrets.token_hex(32))
+    env["PLAYWRIGHT_MCP_SHARED_TOKEN_FILE"] = str(token_file)
     # The MCP node never starts without its guards: one keeps cookie and
     # authorization values out of the call log of a failed request's error,
     # the other refuses requests sent by a web page.
     node_options = [env.get("NODE_OPTIONS", "").strip()]
-    for name in ("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs"):
+    for name in ("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs",
+                 "playwright-mcp-token-gate.cjs"):
         guard = root / "bin" / name
         if not guard.is_file() or '"' in str(guard):
             print(f"Missing or unusable guard: {guard}", file=sys.stderr)

@@ -39,6 +39,7 @@ const mcpCli =
     "cli.js",
   );
 const tempRoot = await mkdtemp(path.join(tmpdir(), "playwright-auth-health-"));
+process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE = path.join(tempRoot, "mcp-token");
 let appServer;
 let mcpProcess;
 
