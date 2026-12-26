@@ -14,6 +14,7 @@ $Launcher = Join-Path $SkillRoot "scripts\playwright-mcp-shared.ps1"
 $ServiceWrapper = Join-Path $SkillRoot "scripts\start-playwright-mcp-shared-service.ps1"
 $StopScript = Join-Path $SkillRoot "scripts\stop-playwright-mcp-shared.ps1"
 $DashboardScript = Join-Path $SkillRoot "scripts\playwright-mcp-dashboard.mjs"
+$RedactGuard = Join-Path $SkillRoot "scripts\playwright-mcp-redact-headers.cjs"
 $TestId = [Guid]::NewGuid().ToString("N")
 $RuntimeRoot = Join-Path ([IO.Path]::GetTempPath()) "playwright-mcp-shared-test-$TestId"
 $RunKey = "HKCU:\Software\PlaywrightMCPSharedTests\$TestId"
@@ -175,7 +176,19 @@ try {
     Copy-Item -LiteralPath $Launcher -Destination (Join-Path $BinRoot "playwright-mcp-shared.ps1")
     Copy-Item -LiteralPath $ServiceWrapper -Destination (Join-Path $BinRoot "start-playwright-mcp-shared-service.ps1")
     Copy-Item -LiteralPath $StopScript -Destination (Join-Path $BinRoot "stop-playwright-mcp-shared.ps1")
-    $null = New-Item -ItemType File -Path (Join-Path $CliRoot "cli.js") -Force
+    # The launcher preloads the header guard, which stops an MCP CLI that never
+    # loads the Playwright bundle. The stand-in CLI loads a stand-in bundle
+    # holding the two logging statements the guard looks for.
+    Copy-Item -LiteralPath $RedactGuard -Destination (Join-Path $BinRoot "playwright-mcp-redact-headers.cjs")
+    $BundleRoot = Join-Path $RuntimeRoot "package\node_modules\playwright-core\lib"
+    $null = New-Item -ItemType Directory -Path $BundleRoot -Force
+    $LogStatement = '  fetchLog(`  ${name}: ${value2}`);'
+    [IO.File]::WriteAllText(
+        (Join-Path $BundleRoot "coreBundle.js"),
+        "function unused(fetchLog, name, value2) {`n$LogStatement`n$LogStatement`n}`n")
+    [IO.File]::WriteAllText(
+        (Join-Path $CliRoot "cli.js"),
+        "require('../../playwright-core/lib/coreBundle.js');`n")
     $null = New-Item -Path $RunKey -Force
     $null = New-ItemProperty `
         -Path $RunKey `

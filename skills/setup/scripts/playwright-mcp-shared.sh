@@ -172,6 +172,18 @@ if [ "$DASHBOARD_PORT" -ne 0 ] && { [ "$DASHBOARD_PORT" -lt 1024 ] || [ "$DASHBO
 fi
 DASHBOARD_SCRIPT="$SCRIPT_DIR/playwright-mcp-dashboard.mjs"
 
+# The MCP node never starts without the header guard: it keeps cookie and
+# authorization values out of the call log Playwright appends to a failed
+# request's error. NODE_OPTIONS carries it so the node's command line, which
+# the stop and adopt checks match, stays as it was.
+REDACT_GUARD="$SCRIPT_DIR/playwright-mcp-redact-headers.cjs"
+[ -f "$REDACT_GUARD" ] \
+    || die "The header guard is missing at '$REDACT_GUARD'. Run playwright-mcp-shared:setup."
+case "$REDACT_GUARD" in
+    *'"'*|*'\'*) die "The header guard path '$REDACT_GUARD' must not contain a double quote or a backslash." ;;
+esac
+MCP_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$REDACT_GUARD\""
+
 OUTPUTS_ROOT="$RUNTIME_ROOT/outputs/shared"
 STATE_ROOT="$RUNTIME_ROOT/state"
 mkdir -p "$OUTPUTS_ROOT" "$STATE_ROOT" "$PROFILE_PATH" \
@@ -425,7 +437,7 @@ while true; do
             bootstrap "Node.js executable verified"
         fi
         bootstrap "starting Playwright MCP node process"
-        "$NODE_PATH" "${MCP_ARGUMENTS[@]}" >>"$STDOUT_LOG" 2>>"$STDERR_LOG" </dev/null 9>&- &
+        NODE_OPTIONS="$MCP_NODE_OPTIONS" "$NODE_PATH" "${MCP_ARGUMENTS[@]}" >>"$STDOUT_LOG" 2>>"$STDERR_LOG" </dev/null 9>&- &
         NODE_PID=$!
         NODE_IS_CHILD=1
         bootstrap "Playwright MCP node process started pid=$NODE_PID"

@@ -20,6 +20,10 @@ their own current-tab pointers.
   an unclaimed launch tab is navigated away.
 - Authentication mutations are serialized through a lease.
 - Ambiguous account selection and credential entry remain human-controlled.
+- A failed request's error names the request and response headers but never
+  carries their values: a guard preloaded into the service redacts cookies,
+  authorization, and every header outside a short harmless list, and the
+  service refuses to start without it.
 - Health probes report only coarse status and never page text, principals,
   cookies, tokens, or URL parameters.
 - A disposable fresh-profile canary diagnoses identity-state problems without

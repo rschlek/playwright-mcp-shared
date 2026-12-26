@@ -247,6 +247,19 @@ try {
     }
     $DashboardScript = Join-Path $PSScriptRoot "playwright-mcp-dashboard.mjs"
 
+    # The MCP node never starts without the header guard: it keeps cookie and
+    # authorization values out of the call log Playwright appends to a failed
+    # request's error. NODE_OPTIONS carries it so the node's command line, which
+    # the stop and adopt checks match, stays as it was.
+    $RedactGuard = Join-Path $PSScriptRoot "playwright-mcp-redact-headers.cjs"
+    if (-not (Test-Path -LiteralPath $RedactGuard -PathType Leaf)) {
+        throw "The header guard is missing at '$RedactGuard'. Run playwright-mcp-shared:setup."
+    }
+    if ($RedactGuard.Contains('"')) {
+        throw "The header guard path '$RedactGuard' must not contain a double quote."
+    }
+    $RedactGuardOption = '--require "{0}"' -f $RedactGuard.Replace('\', '/')
+
     $OutputsRoot = Join-Path $RuntimeRoot "outputs\shared"
     $LogsRoot = Join-Path $RuntimeRoot "logs"
     $StateRoot = Join-Path $RuntimeRoot "state"
@@ -379,6 +392,12 @@ try {
         $StdoutLog = Join-Path $LogsRoot "shared-server.stdout.log"
         $StderrLog = Join-Path $LogsRoot "shared-server.stderr.log"
         $env:PLAYWRIGHT_MCP_PING_TIMEOUT_MS = "0"
+        if ([string]::IsNullOrWhiteSpace($env:NODE_OPTIONS)) {
+            $env:NODE_OPTIONS = $RedactGuardOption
+        }
+        elseif (-not $env:NODE_OPTIONS.Contains($RedactGuardOption)) {
+            $env:NODE_OPTIONS = "$($env:NODE_OPTIONS) $RedactGuardOption"
+        }
 
         $McpArguments = @(
             ('"{0}"' -f $McpCli),

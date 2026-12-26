@@ -219,8 +219,8 @@ def install(args: argparse.Namespace) -> int:
     source = Path(__file__).resolve().parent
     for name in ("browser_service.py", "auth_lease.py", "tab_claim.py"):
         shutil.copy2(source / name, runtime / "bin" / name)
-    shutil.copy2(source.parent / "playwright-mcp-dashboard.mjs",
-                 runtime / "bin" / "playwright-mcp-dashboard.mjs")
+    for name in ("playwright-mcp-dashboard.mjs", "playwright-mcp-redact-headers.cjs"):
+        shutil.copy2(source.parent / name, runtime / "bin" / name)
     package = runtime / "package"
     subprocess.run([npm, "install", "--prefix", str(package),
                     f"@playwright/mcp@{PACKAGE_VERSION}", "--save-exact"], check=True)

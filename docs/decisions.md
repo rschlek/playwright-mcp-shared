@@ -87,3 +87,25 @@ cookies and saved logins remain in the profile. Tab indexes reset, so tab
 claims recorded before the close point at tabs that no longer exist until
 their TTL expires. Each relaunch opens one blank tab, which the dashboard
 takes as its launch tab.
+
+## 2026-12-25: A guard keeps header values out of failed requests' call logs
+
+Playwright lists every request and response header with its value in the call
+log of a failed request, and the service returns that text to the agent that
+made the call. No option of the pinned package or of the latest release turns
+it off.
+
+How: every launcher preloads `playwright-mcp-redact-headers.cjs` into the MCP
+node through `NODE_OPTIONS`. It rewrites the two logging statements as the
+Playwright bundle loads, keeps header names, and redacts every value outside a
+short list of harmless headers. It fails closed rather than warn, because a
+silent return of the leak is worse than a service that will not start.
+
+Rejected: patching the installed package (lost on reinstall, and the package
+no longer matches its lockfile); a denylist of header names (misses custom
+API-key headers); wrapping requests in each agent (every agent must remember
+it).
+
+Trade-offs: call logs carry less debugging detail. A change to Playwright's
+logging stops the service until the guard is updated. A secret carried in a
+URL still shows in the call log's request line.
