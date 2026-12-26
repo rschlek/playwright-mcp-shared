@@ -6,12 +6,14 @@ same time.
 
 It solves the persistent-profile lock problem by giving one service ownership
 of the Chrome profile while Claude Code, Codex, and other MCP clients connect to
-that service over localhost. Clients share authentication state but retain
+that service over the loopback address. Clients share authentication state but retain
 their own current-tab pointers.
 
 ## Safety model
 
-- The service binds only to `127.0.0.1`.
+- The service binds only to `127.0.0.1`, clients reach it by that address and
+  never by the name `localhost`, and it refuses every request that carries a
+  browser's `Origin` header.
 - Each client claims and owns its own tab, and labels the claim in a shared
   registry.
 - The browser's first tab shows a loopback-only live dashboard: every open

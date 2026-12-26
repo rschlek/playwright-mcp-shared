@@ -247,18 +247,23 @@ try {
     }
     $DashboardScript = Join-Path $PSScriptRoot "playwright-mcp-dashboard.mjs"
 
-    # The MCP node never starts without the header guard: it keeps cookie and
-    # authorization values out of the call log Playwright appends to a failed
-    # request's error. NODE_OPTIONS carries it so the node's command line, which
-    # the stop and adopt checks match, stays as it was.
-    $RedactGuard = Join-Path $PSScriptRoot "playwright-mcp-redact-headers.cjs"
-    if (-not (Test-Path -LiteralPath $RedactGuard -PathType Leaf)) {
-        throw "The header guard is missing at '$RedactGuard'. Run playwright-mcp-shared:setup."
+    # The MCP node never starts without its guards. The header guard keeps
+    # cookie and authorization values out of the call log Playwright appends to
+    # a failed request's error; the origin guard refuses requests sent by a web
+    # page. NODE_OPTIONS carries them so the node's command line, which the
+    # stop and adopt checks match, keeps its shape.
+    $GuardOptions = @()
+    foreach ($GuardName in @("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs")) {
+        $Guard = Join-Path $PSScriptRoot $GuardName
+        if (-not (Test-Path -LiteralPath $Guard -PathType Leaf)) {
+            throw "The guard '$GuardName' is missing at '$Guard'. Run playwright-mcp-shared:setup."
+        }
+        if ($Guard.Contains('"')) {
+            throw "The guard path '$Guard' must not contain a double quote."
+        }
+        $GuardOptions += '--require "{0}"' -f $Guard.Replace('\', '/')
     }
-    if ($RedactGuard.Contains('"')) {
-        throw "The header guard path '$RedactGuard' must not contain a double quote."
-    }
-    $RedactGuardOption = '--require "{0}"' -f $RedactGuard.Replace('\', '/')
+    $RedactGuardOption = $GuardOptions -join " "
 
     $OutputsRoot = Join-Path $RuntimeRoot "outputs\shared"
     $LogsRoot = Join-Path $RuntimeRoot "logs"
@@ -406,7 +411,12 @@ try {
             "--output-dir", ('"{0}"' -f $OutputArgument),
             "--port", [string]$Port,
             "--host", "127.0.0.1",
-            "--shared-browser-context"
+            "--shared-browser-context",
+            # Clients are told to use 127.0.0.1: the name "localhost" can
+            # resolve to the IPv6 loopback, where this service does not listen
+            # and another program could. The name stays allowed for sessions
+            # set up before that.
+            "--allowed-hosts", ("127.0.0.1:{0},localhost:{0}" -f $Port)
         )
         if ($Headless) {
             $McpArguments += "--headless"

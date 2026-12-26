@@ -144,7 +144,7 @@ try {
   });
 
   const mcpPort = await freePort();
-  const endpoint = `http://localhost:${mcpPort}/mcp`;
+  const endpoint = `http://127.0.0.1:${mcpPort}/mcp`;
   mcpProcess = spawn(
     launcherProgram,
     [

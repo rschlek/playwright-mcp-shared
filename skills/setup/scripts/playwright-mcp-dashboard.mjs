@@ -291,7 +291,8 @@ export class McpSession {
   request(method, body) {
     return new Promise((resolve, reject) => {
       const headers = {
-        // The service only answers requests addressed to localhost.
+        // Sent to 127.0.0.1 by address. The Host name stays localhost because a
+        // node started before the allowed-hosts change answers only to that.
         host: `localhost:${this.port}`,
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": "2025-03-26",
@@ -776,7 +777,7 @@ export class Dashboard {
       generated_utc: new Date(now).toISOString(),
       service: {
         mcp_port: this.options.mcpPort,
-        mcp_endpoint: `http://localhost:${this.options.mcpPort}/mcp`,
+        mcp_endpoint: `http://127.0.0.1:${this.options.mcpPort}/mcp`,
         mcp_reachable: this.mcp.reachable,
         mcp_package_version: this.packageVersion,
         playwright_version: this.mcp.version,

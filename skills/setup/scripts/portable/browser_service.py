@@ -61,17 +61,22 @@ def main() -> int:
     node = state["node"]
     args = [node, str(cli), "--browser", "chrome", "--user-data-dir", str(profile),
             "--output-dir", str(output), "--port", str(port), "--host", "127.0.0.1",
-            "--shared-browser-context"]
+            "--shared-browser-context",
+            # Clients use 127.0.0.1; the name stays allowed for older sessions.
+            "--allowed-hosts", f"127.0.0.1:{port},localhost:{port}"]
     env = dict(os.environ)
     env["PLAYWRIGHT_MCP_PING_TIMEOUT_MS"] = "0"
-    # The MCP node never starts without the header guard: it keeps cookie and
-    # authorization values out of the call log of a failed request's error.
-    guard = root / "bin" / "playwright-mcp-redact-headers.cjs"
-    if not guard.is_file() or '"' in str(guard):
-        print(f"Missing or unusable header guard: {guard}", file=sys.stderr)
-        return 70
-    guard_option = '--require "{}"'.format(str(guard).replace("\\", "/"))
-    env["NODE_OPTIONS"] = " ".join(filter(None, [env.get("NODE_OPTIONS", "").strip(), guard_option]))
+    # The MCP node never starts without its guards: one keeps cookie and
+    # authorization values out of the call log of a failed request's error,
+    # the other refuses requests sent by a web page.
+    node_options = [env.get("NODE_OPTIONS", "").strip()]
+    for name in ("playwright-mcp-redact-headers.cjs", "playwright-mcp-origin-guard.cjs"):
+        guard = root / "bin" / name
+        if not guard.is_file() or '"' in str(guard):
+            print(f"Missing or unusable guard: {guard}", file=sys.stderr)
+            return 70
+        node_options.append('--require "{}"'.format(str(guard).replace("\\", "/")))
+    env["NODE_OPTIONS"] = " ".join(filter(None, node_options))
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         with (logs / "server.stdout.log").open("ab") as stdout, (logs / "server.stderr.log").open("ab") as stderr:

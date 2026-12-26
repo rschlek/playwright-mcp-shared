@@ -180,6 +180,7 @@ try {
     # loads the Playwright bundle. The stand-in CLI loads a stand-in bundle
     # holding the two logging statements the guard looks for.
     Copy-Item -LiteralPath $RedactGuard -Destination (Join-Path $BinRoot "playwright-mcp-redact-headers.cjs")
+    Copy-Item -LiteralPath (Join-Path $SkillRoot "scripts\playwright-mcp-origin-guard.cjs") -Destination (Join-Path $BinRoot "playwright-mcp-origin-guard.cjs")
     $BundleRoot = Join-Path $RuntimeRoot "package\node_modules\playwright-core\lib"
     $null = New-Item -ItemType Directory -Path $BundleRoot -Force
     $LogStatement = '  fetchLog(`  ${name}: ${value2}`);'
