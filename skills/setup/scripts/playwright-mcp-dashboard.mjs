@@ -279,6 +279,21 @@ function fileAgeSeconds(file) {
 // Minimal streamable-HTTP MCP client
 // ---------------------------------------------------------------------------
 
+// The service asks every caller for the token its launcher keeps in a file.
+// Read per request, so a replaced token is picked up without a restart; a
+// service started without the token gate ignores the header.
+let mcpTokenFile = process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE || null;
+
+export function mcpTokenHeader() {
+  if (!mcpTokenFile) return {};
+  try {
+    const token = fs.readFileSync(mcpTokenFile, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 export class McpSession {
   constructor(port, timeoutMs = 60000) {
     this.port = port;
@@ -296,6 +311,7 @@ export class McpSession {
         host: `localhost:${this.port}`,
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": "2025-03-26",
+        ...mcpTokenHeader(),
       };
       if (body !== undefined) headers["content-type"] = "application/json";
       if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
@@ -728,7 +744,7 @@ export class Dashboard {
   async probeMcp() {
     return await new Promise((resolve) => {
       const req = http.request(
-        { host: "127.0.0.1", port: this.options.mcpPort, path: "/mcp", method: "GET", timeout: 2000, headers: { host: `localhost:${this.options.mcpPort}` } },
+        { host: "127.0.0.1", port: this.options.mcpPort, path: "/mcp", method: "GET", timeout: 2000, headers: { host: `localhost:${this.options.mcpPort}`, ...mcpTokenHeader() } },
         (res) => {
           res.resume();
           resolve(true);
@@ -1042,6 +1058,7 @@ export function parseOptions(argv, env = process.env) {
     args[match[1]] = match[2] !== undefined ? match[2] : argv[++i];
   }
   const runtimeRoot = path.resolve(args["runtime-root"] || defaultRuntimeRoot());
+  mcpTokenFile ??= path.join(runtimeRoot, "state", "mcp-token");
   const options = {
     runtimeRoot,
     mcpPort: intOption(args["mcp-port"] ?? env.PLAYWRIGHT_MCP_SHARED_PORT ?? DEFAULTS.mcpPort, "--mcp-port", 1024, 65535),

@@ -14,6 +14,9 @@ their own current-tab pointers.
 - The service binds only to `127.0.0.1`, clients reach it by that address and
   never by the name `localhost`, and it refuses every request that carries a
   browser's `Origin` header.
+- Every request must carry a token the launcher keeps in a file only its
+  owner can read, so programs that share the machine's network but cannot read
+  the user's files are refused. Clients fetch it through a helper script.
 - Each client claims and owns its own tab, and labels the claim in a shared
   registry.
 - The browser's first tab shows a loopback-only live dashboard: every open

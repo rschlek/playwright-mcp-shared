@@ -220,7 +220,8 @@ def install(args: argparse.Namespace) -> int:
     for name in ("browser_service.py", "auth_lease.py", "tab_claim.py"):
         shutil.copy2(source / name, runtime / "bin" / name)
     for name in ("playwright-mcp-dashboard.mjs", "playwright-mcp-redact-headers.cjs",
-                 "playwright-mcp-origin-guard.cjs"):
+                 "playwright-mcp-origin-guard.cjs", "playwright-mcp-token-gate.cjs",
+                 "playwright-mcp-token-header.sh", "playwright-mcp-token-header.ps1"):
         shutil.copy2(source.parent / name, runtime / "bin" / name)
     package = runtime / "package"
     subprocess.run([npm, "install", "--prefix", str(package),

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import os from "node:os";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,16 @@ const defaultRuntimeRoot = isWindows
   : process.env.PLAYWRIGHT_MCP_SHARED_RUNTIME_ROOT ||
     path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "playwright-mcp-shared");
 const runtimeRoot = option("runtime-root") || defaultRuntimeRoot;
+// The service asks every caller for the token its launcher keeps in a file.
+const tokenFile = process.env.PLAYWRIGHT_MCP_SHARED_TOKEN_FILE || path.join(runtimeRoot, "state", "mcp-token");
+function tokenHeader() {
+  try {
+    const token = readFileSync(tokenFile, "utf8").trim();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 const specPath = option("spec");
 if (!specPath) throw new Error("Pass a service-neutral probe specification with --spec=<path>.");
 const spec = JSON.parse(await readFile(specPath, "utf8"));
@@ -114,6 +125,7 @@ class HttpMcpClient {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
         };
         if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
         response = await fetch(this.endpoint, {
@@ -182,6 +194,7 @@ class HttpMcpClient {
         accept: "application/json, text/event-stream",
         "mcp-session-id": this.sessionId,
         "mcp-protocol-version": "2025-03-26",
+          ...tokenHeader(),
       },
     }).catch(() => {});
     this.sessionId = null;

@@ -58,6 +58,10 @@ for a consistent authenticated experience across agents.
     launchers preload into the MCP node; see "Header guard")
   - `scripts/playwright-mcp-origin-guard.cjs` (the origin guard, preloaded
     the same way; see "Address and origin")
+  - `scripts/playwright-mcp-token-gate.cjs` (the token gate, preloaded the
+    same way) and `scripts/playwright-mcp-token-header.sh` /
+    `scripts/playwright-mcp-token-header.ps1` (the helper clients run to get
+    the token; see "Token")
   - `scripts/playwright-profile-canary.mjs` (isolated diagnostics only; never
     copied over the managed service)
 - Linux siblings of the PowerShell scripts, same flags and output:
@@ -102,7 +106,8 @@ takes the place of the scheduled task.
   `state/linux-service-config.json` in place of the Windows configuration.
 - Install: copy the five `.sh` scripts, `playwright-mcp-dashboard.mjs`,
   `playwright-auth-health.mjs`, `playwright-mcp-redact-headers.cjs`, and
-  `playwright-mcp-origin-guard.cjs` into `bin/` under the managed-file rules of
+  `playwright-mcp-origin-guard.cjs`, `playwright-mcp-token-gate.cjs`, and
+  `playwright-mcp-token-header.sh` (executable) into `bin/` under the managed-file rules of
   section 3 (mode 755 for the scripts), install the pinned package with the
   same `npm install --prefix`, then from a terminal in the graphical session
   run `bash <RUNTIME>/bin/install-playwright-mcp-shared-autostart.sh -Start`.
@@ -164,6 +169,9 @@ takes the place of the scheduled task.
   bin\playwright-auth-health.mjs
   bin\playwright-mcp-redact-headers.cjs
   bin\playwright-mcp-origin-guard.cjs
+  bin\playwright-mcp-token-gate.cjs
+  bin\playwright-mcp-token-header.ps1
+  state\mcp-token
   package\node_modules\@playwright\mcp\cli.js
   profiles\shared\
   locks\shared-server.lock
@@ -222,7 +230,8 @@ Every client will share whichever path is selected.
 Copy the four server-management scripts plus `playwright-auth-lease.ps1`,
 `playwright-tab-claim.ps1`, `playwright-mcp-dashboard.mjs`,
 `playwright-auth-health.mjs`, `playwright-mcp-redact-headers.cjs`, and
-`playwright-mcp-origin-guard.cjs` into the runtime `bin` directory. They are managed
+`playwright-mcp-origin-guard.cjs`, `playwright-mcp-token-gate.cjs`, and the
+token header helper for the platform into the runtime `bin` directory. They are managed
 files: back up a differing installed copy, write UTF-8 without a BOM, re-read and
 require byte equality with the bundled source, then remove the backup. Restore
 and stop on any failure. The disposable profile canary remains in the skill and
@@ -317,13 +326,15 @@ without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
 Run the address and origin test:
 
 ```powershell
-node <SKILL_DIR>/tests/test-playwright-origin-guard.mjs
+node <SKILL_DIR>/tests/test-playwright-access.mjs
 ```
 
-Require both PASS results. The first part needs nothing installed. The second
-starts the real launcher in a temporary runtime, makes no tool call, and
-requires 200 for a client at `127.0.0.1` and at `localhost`, and 403 for any
-other Host and for every request with an `Origin`. It reports SKIP for that
+Require all four PASS results. The first two need nothing installed. The
+others start the real launcher in a temporary runtime, make no tool call, and
+require 200 for a client at `127.0.0.1` and at `localhost` that sends the
+token, 403 for any other Host and for every request with an `Origin`, and 401
+without the token, with a wrong one, with a replaced one, and for everyone
+once the token file is unusable. It reports SKIP for that
 part without a CLI (set `PLAYWRIGHT_MCP_SHARED_CLI`).
 
 Run the portable lifecycle tests:
@@ -397,8 +408,38 @@ is how a web page's request is told from an MCP client's, which sends none.
 Without it a page open in any browser on the machine could create sessions on
 the service. The launcher will not start the node without the file.
 
-Neither rule asks who the caller is. Another program on the machine that
-connects to the port by address and sends no `Origin` is still served.
+Neither rule asks who the caller is; the token does.
+
+## Token
+
+Every request to the service must carry `Authorization: Bearer <token>`. The
+loopback port is shared by every program on the machine, including sandboxed
+ones that cannot read the user's files; the token keeps those out.
+
+- The launcher makes the token on its first start: 32 random bytes from the
+  operating system, written as 64 hex characters to `state/mcp-token` in the
+  runtime, readable by its owner only. Later starts keep it. Each machine has
+  its own. It is never printed, logged, or copied into a client's
+  configuration.
+- Every launcher preloads `playwright-mcp-token-gate.cjs` into the MCP node
+  through `NODE_OPTIONS` and names the file in
+  `PLAYWRIGHT_MCP_SHARED_TOKEN_FILE`. The gate answers 401 to any request
+  without the token. It reads the file again whenever it changes. Without a
+  usable token file the node exits with 78 and does not start; if the file
+  becomes unusable later, every request is refused.
+- Clients get the token by running the header helper in the runtime's `bin`
+  (`playwright-mcp-token-header.sh`, or `.ps1` on Windows), which prints the
+  header as JSON (section 6). The dashboard, the health check, and the
+  profile canary read the file directly.
+- To replace the token, write 64 new hex characters to the file with the same
+  owner-only mode, for example on Linux:
+  `(umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > <runtime>/state/mcp-token)`.
+  No restart is needed. Open client sessions run the helper again when they
+  are refused or when they reconnect.
+
+The token separates callers by what they can read. A program that runs as the
+same user and can read the runtime directory can read the token, and is not
+stopped. Never read the token into a conversation or a log.
 
 ## Launch-tab dashboard
 
@@ -807,9 +848,15 @@ Merge only `mcpServers.playwright` in `~/.claude.json`:
 ```json
 {
   "type": "http",
-  "url": "http://127.0.0.1:8931/mcp"
+  "url": "http://127.0.0.1:8931/mcp",
+  "headersHelper": "<runtime>/bin/playwright-mcp-token-header.sh"
 }
 ```
+
+On Windows the helper is
+`powershell -NoProfile -ExecutionPolicy Bypass -File "<runtime>\bin\playwright-mcp-token-header.ps1"`.
+Write the absolute path; the value is a shell command. Afterwards
+`claude mcp get playwright` must report the server as connected.
 
 Preserve every unrelated key and MCP server.
 
@@ -821,7 +868,13 @@ Replace only the Playwright server and its obsolete pool `env` subtable:
 [mcp_servers.playwright]
 url = "http://127.0.0.1:8931/mcp"
 startup_timeout_sec = 120.0
+http_headers_helper = "<runtime>/bin/playwright-mcp-token-header.sh"
 ```
+
+The helper key for this client is taken from its documentation and was not
+exercised when this was written: after the edit, start a session and require a
+working browser tool call. If the client rejects the key, stop and report it;
+never fall back to writing the token into the file.
 
 Preserve every unrelated table, key, comment, and ordering choice.
 
@@ -895,3 +948,5 @@ functional authentication test.
   guard to accept a bundle it refuses without rerunning its test.
 - Never start the MCP node without the origin guard, and never point a client
   at the service by the name `localhost`.
+- Never start the MCP node without the token gate, and never print the token
+  or write it into a client's configuration, a log, or a conversation.
