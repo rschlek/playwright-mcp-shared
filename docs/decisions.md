@@ -109,3 +109,33 @@ it).
 Trade-offs: call logs carry less debugging detail. A change to Playwright's
 logging stops the service until the guard is updated. A secret carried in a
 URL still shows in the call log's request line.
+
+## 2026-12-25: The service asks every caller for a token, and refuses web pages
+
+The service binds to loopback, but loopback is shared by every program on the
+machine. Any of them could create sessions and drive the signed-in profile; a
+page in any browser could do the same with a cross-site POST; and clients that
+used the name `localhost` could be answered by another program on the IPv6
+loopback, where the service does not listen.
+
+How: clients reach the service at `127.0.0.1` by address. Every launcher
+preloads two more guards into the MCP node. One refuses any request that
+carries an `Origin` header, which a browser always sends and an MCP client
+does not. The other requires a bearer token that the launcher makes on first
+start and keeps in a file only its owner can read. Clients get the token by
+running a helper script, so it is in no configuration file. Without a usable
+token file the node does not start.
+
+Rejected: a grace period that accepts callers with or without the token (the
+hole stays open for as long as it lasts); the token in a client's
+configuration or an environment variable (it would be copied into backups,
+logs and process listings); a rotation schedule (a new token only matters
+after a suspected leak, and replacing the file by hand needs no restart); a
+Unix socket in place of the port (the clients speak HTTP to a URL).
+
+Trade-offs: a client configured before the change is refused until its
+configuration names the helper and its session is restarted. A missing or
+damaged token file stops the service rather than opening it. A program that
+runs as the same user and can read the runtime directory can read the token,
+so it is not stopped; the token keeps out other users and sandboxed programs
+that cannot read the user's files.
