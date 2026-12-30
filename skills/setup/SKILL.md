@@ -130,6 +130,9 @@ takes the place of the scheduled task.
 - Upgrade: copy the new scripts and package, then run the installer with
   `-Start` again. It restarts the unit, which restarts the browser: open tabs
   and session-only cookies are lost, and clients reconnect on their next call.
+  From a release before the token (0.4.0 or older), also apply section 6 to
+  the clients, and require "node process started", not "adopted", in the
+  bootstrap log: an adopted old node does not ask for the token.
 - Stop: `bash <RUNTIME>/bin/stop-playwright-mcp-shared.sh`. It stops the unit
   only when the unit runs this runtime's launcher, stops the supervisor before
   the node, never signals a recorded PID that now belongs to another program,
@@ -814,16 +817,38 @@ rather than creating a client-owned child process.
 
 To bring an existing installation up to this behaviour, copy the updated
 scripts into the runtime `bin` directory as in section 3 and re-run the
-installer with `-Start`. No service restart is needed. The launch-tab
-dashboard starts with the next supervisor: when the running supervisor is
-replaced (for example after it is stopped by PID and the task relaunches),
-the new supervisor adopts the running Node.js process and starts the
-dashboard, without restarting the browser. If the previous
-supervisor already died, the new supervisor adopts the running Node.js process
-and its PID does not change. If it is still alive, the new launch exits quietly
-and the old supervisor keeps running in its old form; closing its console
-window is then safe, because the relaunch trigger starts a headless supervisor
-that adopts the same Node.js process.
+installer with `-Start`. Whether the MCP node must restart as well depends on
+the release it was started from.
+
+The guards and the token take effect only when the MCP node starts. A new
+supervisor adopts a node that is already running and does not check whether
+that node has them, so when the running node comes from a release before the
+token (0.4.0 or older), or when a guard or the pinned package changed, restart
+the node:
+
+1. Tell the user first: the restart closes the shared browser with every open
+   tab and session-only cookie, and a client session configured before section
+   6 was applied gets 401 until it is restarted.
+2. Copy the new files, then apply section 6 to the clients.
+3. Run the installed `stop-playwright-mcp-shared.ps1`. It stops the
+   supervisor, the node, and the dashboard, and holds the service down.
+4. Run the installer with `-Start` and the profile path recorded in
+   `state/windows-service-config.json`, so the same profile is used.
+5. Require "Playwright MCP node process started", not "adopted", for the
+   latest start in `logs/shared-server.bootstrap.log`, 401 for a request
+   without the token, and a working client.
+
+When the running node already asks for the token and only the launcher or the
+dashboard changed, the node can keep running. The change arrives with the next
+supervisor: when the running supervisor is replaced (for example after it is
+stopped by PID and the task relaunches), the new supervisor adopts the running
+Node.js process, without restarting the browser. It adopts a running dashboard
+as well; to load a new dashboard script, stop the process named in
+`state/dashboard.pid` and the supervisor starts it again. If the previous
+supervisor already died, the same happens and the node's PID does not change. If it is
+still alive, the new launch exits quietly and the old supervisor keeps running
+in its old form; closing its console window is then safe, because the relaunch
+trigger starts a headless supervisor that adopts the same Node.js process.
 
 When setup runs inside packaged Codex Desktop, Windows redirects writable
 `LocalAppData` files into the app package's `LocalCache`. The installer detects
