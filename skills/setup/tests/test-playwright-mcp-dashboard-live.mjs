@@ -63,6 +63,16 @@ async function freePort() {
   });
 }
 
+// The launcher keeps its token in the runtime; clients here send it. The node
+// started directly outside Windows has no token gate and no token file.
+function tokenHeader() {
+  try {
+    return { authorization: `Bearer ${fs.readFileSync(path.join(tempRoot, "state", "mcp-token"), "utf8").trim()}` };
+  } catch {
+    return {};
+  }
+}
+
 class HttpMcpClient {
   constructor(endpoint, name) {
     this.endpoint = endpoint;
@@ -72,7 +82,7 @@ class HttpMcpClient {
     clients.push(this);
   }
   async post(message) {
-    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" };
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26", ...tokenHeader() };
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
     const response = await fetch(this.endpoint, { method: "POST", headers, body: JSON.stringify(message) });
     const assigned = response.headers.get("mcp-session-id");
@@ -117,7 +127,7 @@ class HttpMcpClient {
   }
   async close() {
     if (!this.sessionId) return;
-    await fetch(this.endpoint, { method: "DELETE", headers: { "mcp-session-id": this.sessionId, "mcp-protocol-version": "2025-03-26" } }).catch(() => {});
+    await fetch(this.endpoint, { method: "DELETE", headers: { "mcp-session-id": this.sessionId, "mcp-protocol-version": "2025-03-26", ...tokenHeader() } }).catch(() => {});
     this.sessionId = null;
   }
 }

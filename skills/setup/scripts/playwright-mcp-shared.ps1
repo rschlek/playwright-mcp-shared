@@ -263,7 +263,7 @@ try {
         }
         $GuardOptions += '--require "{0}"' -f $Guard.Replace('\', '/')
     }
-    $RedactGuardOption = $GuardOptions -join " "
+    $GuardOption = $GuardOptions -join " "
 
     $OutputsRoot = Join-Path $RuntimeRoot "outputs\shared"
     $LogsRoot = Join-Path $RuntimeRoot "logs"
@@ -413,11 +413,10 @@ try {
         $StdoutLog = Join-Path $LogsRoot "shared-server.stdout.log"
         $StderrLog = Join-Path $LogsRoot "shared-server.stderr.log"
         $env:PLAYWRIGHT_MCP_PING_TIMEOUT_MS = "0"
-        if ([string]::IsNullOrWhiteSpace($env:NODE_OPTIONS)) {
-            $env:NODE_OPTIONS = $RedactGuardOption
-        }
-        elseif (-not $env:NODE_OPTIONS.Contains($RedactGuardOption)) {
-            $env:NODE_OPTIONS = "$($env:NODE_OPTIONS) $RedactGuardOption"
+        $InheritedNodeOptions = $env:NODE_OPTIONS
+        $McpNodeOptions = $GuardOption
+        if (-not [string]::IsNullOrWhiteSpace($InheritedNodeOptions)) {
+            $McpNodeOptions = "$InheritedNodeOptions $GuardOption"
         }
 
         $McpArguments = @(
@@ -452,13 +451,22 @@ try {
                     Write-Bootstrap "Node.js executable verified"
                 }
                 Write-Bootstrap "starting Playwright MCP node process"
-                $NodeProcess = Start-Process `
-                    -FilePath $ResolvedNodePath `
-                    -ArgumentList $McpArguments `
-                    -WindowStyle Hidden `
-                    -RedirectStandardOutput $StdoutLog `
-                    -RedirectStandardError $StderrLog `
-                    -PassThru
+                # Only the MCP node gets the guards. The dashboard is a node
+                # process too, and with the token gate loaded it would refuse
+                # the browser that shows it.
+                try {
+                    $env:NODE_OPTIONS = $McpNodeOptions
+                    $NodeProcess = Start-Process `
+                        -FilePath $ResolvedNodePath `
+                        -ArgumentList $McpArguments `
+                        -WindowStyle Hidden `
+                        -RedirectStandardOutput $StdoutLog `
+                        -RedirectStandardError $StderrLog `
+                        -PassThru
+                }
+                finally {
+                    $env:NODE_OPTIONS = $InheritedNodeOptions
+                }
                 Write-Bootstrap "Playwright MCP node process started"
             }
             try {
